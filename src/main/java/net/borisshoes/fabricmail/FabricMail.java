@@ -1,11 +1,11 @@
 package net.borisshoes.fabricmail;
 
 import com.mojang.authlib.GameProfile;
+import com.mojang.brigadier.CommandDispatcher;
 import com.mojang.brigadier.context.CommandContext;
 import com.mojang.brigadier.suggestion.Suggestions;
 import com.mojang.brigadier.suggestion.SuggestionsBuilder;
 import com.mojang.serialization.Lifecycle;
-import me.lucko.fabric.api.permissions.v0.Permissions;
 import net.borisshoes.borislib.BorisLib;
 import net.borisshoes.borislib.callbacks.ItemReturnTimerCallback;
 import net.borisshoes.borislib.config.ConfigManager;
@@ -17,8 +17,13 @@ import net.borisshoes.borislib.datastorage.DataAccess;
 import net.borisshoes.borislib.datastorage.DefaultPlayerData;
 import net.fabricmc.api.ModInitializer;
 import net.fabricmc.fabric.api.command.v2.CommandRegistrationCallback;
+import net.fabricmc.fabric.api.permission.v1.PermissionPredicates;
 import net.minecraft.ChatFormatting;
+import net.minecraft.commands.CommandBuildContext;
 import net.minecraft.commands.CommandSourceStack;
+import net.minecraft.commands.Commands;
+import net.minecraft.commands.suggestions.SuggestionContext;
+import net.minecraft.commands.suggestions.SuggestionProviders;
 import net.minecraft.core.MappedRegistry;
 import net.minecraft.core.Registry;
 import net.minecraft.nbt.CompoundTag;
@@ -43,15 +48,16 @@ import org.apache.logging.log4j.LogManager;
 import org.apache.logging.log4j.Logger;
 
 import java.util.ArrayList;
+import java.util.Collection;
 import java.util.List;
 import java.util.Locale;
 import java.util.Optional;
 import java.util.UUID;
 import java.util.concurrent.CompletableFuture;
 
-import static com.mojang.brigadier.arguments.StringArgumentType.*;
 import static net.minecraft.commands.Commands.argument;
 import static net.minecraft.commands.Commands.literal;
+import static net.minecraft.commands.arguments.StringArgument.*;
 
 public class FabricMail implements ModInitializer {
    
@@ -79,58 +85,60 @@ public class FabricMail implements ModInitializer {
       LOGGER.info("Sending Fabric Mail Your Way!");
       CONFIG = new ConfigManager(MOD_ID, "Fabric Mail", CONFIG_NAME, CONFIG_SETTINGS);
       
-      CommandRegistrationCallback.EVENT.register((dispatcher, registryAccess, registrationEnvironment) -> {
-         dispatcher.register(literal("mail")
-               .then(literal("gui").requires(Permissions.require(MOD_ID + ".mail.gui", PermissionLevel.ALL))
-                     .executes(FabricMail::gui))
-               .then(literal("list").requires(Permissions.require(MOD_ID + ".mail.list", PermissionLevel.ALL))
-                     .executes(FabricMail::list))
-               .then(literal("outbound").requires(Permissions.require(MOD_ID + ".mail.outbound", PermissionLevel.ALL))
-                     .executes(FabricMail::listOutbound))
-               .then(literal("revoke")
-                     .then(argument("mail_id", string())
-                           .executes(context -> FabricMail.revoke(context, getString(context, "mail_id")))))
-               .then(literal("read")
-                     .then(argument("mail_id", string())
-                           .executes(context -> FabricMail.read(context, getString(context, "mail_id")))))
-               .then(literal("delete")
-                     .then(argument("mail_id", string())
-                           .executes(context -> FabricMail.delete(context, getString(context, "mail_id"))))
-                     .then(literal("all")
-                           .executes(context -> FabricMail.delete(context, "all"))))
-               .then(literal("send").requires(Permissions.require(MOD_ID + ".mail.send", PermissionLevel.ALL))
-                     .then(argument("player", word()).suggests(this::getRecipientSuggestions)
-                           .then(argument("message", greedyString())
-                                 .executes(context -> FabricMail.send(context, getString(context, "player"), getString(context, "message"), false)))))
-               .then(literal("parcel").requires(Permissions.require(MOD_ID + ".mail.parcel", PermissionLevel.ALL))
-                     .then(argument("player", word()).suggests(this::getRecipientSuggestions)
-                           .then(argument("message", greedyString())
-                                 .executes(context -> FabricMail.send(context, getString(context, "player"), getString(context, "message"), true)))))
-               .then(literal("broadcast").requires(Permissions.require(MOD_ID + ".mail.broadcast", PermissionLevel.GAMEMASTERS))
-                     .then(literal("offline").then(argument("message", greedyString())
-                           .executes(context -> FabricMail.broadcast(context, getString(context, "message"), false, true, false))))
-                     .then(literal("online").then(argument("message", greedyString())
-                           .executes(context -> FabricMail.broadcast(context, getString(context, "message"), true, false, false))))
-                     .then(literal("all").then(argument("message", greedyString())
-                           .executes(context -> FabricMail.broadcast(context, getString(context, "message"), true, true, false)))))
-               .then(literal("airdrop").requires(Permissions.require(MOD_ID + ".mail.airdrop", PermissionLevel.GAMEMASTERS))
-                     .then(literal("offline").then(argument("message", greedyString())
-                           .executes(context -> FabricMail.broadcast(context, getString(context, "message"), false, true, true))))
-                     .then(literal("online").then(argument("message", greedyString())
-                           .executes(context -> FabricMail.broadcast(context, getString(context, "message"), true, false, true))))
-                     .then(literal("all").then(argument("message", greedyString())
-                           .executes(context -> FabricMail.broadcast(context, getString(context, "message"), true, true, true)))))
-         );
-         
-         dispatcher.register(CONFIG.generateCommand("mailconfig", ""));
-      });
+      CommandRegistrationCallback.EVENT.register(FabricMail::registerCommands);
    }
    
-   private CompletableFuture<Suggestions> getRecipientSuggestions(CommandContext<CommandSourceStack> context, SuggestionsBuilder builder){
+   static void registerCommands(CommandDispatcher<CommandSourceStack> dispatcher, CommandBuildContext buildContext, Commands.CommandSelection selection){
+      dispatcher.register(literal("mail")
+            .then(literal("gui").requires(PermissionPredicates.require(Identifier.fromNamespaceAndPath(MOD_ID, "mail.gui"), PermissionLevel.ALL))
+                  .executes(FabricMail::gui))
+            .then(literal("list").requires(PermissionPredicates.require(Identifier.fromNamespaceAndPath(MOD_ID, "mail.list"), PermissionLevel.ALL))
+                  .executes(FabricMail::list))
+            .then(literal("outbound").requires(PermissionPredicates.require(Identifier.fromNamespaceAndPath(MOD_ID, "mail.outbound"), PermissionLevel.ALL))
+                  .executes(FabricMail::listOutbound))
+            .then(literal("revoke")
+                  .then(argument("mail_id", string())
+                        .executes(context -> FabricMail.revoke(context, getString(context, "mail_id")))))
+            .then(literal("read")
+                  .then(argument("mail_id", string())
+                        .executes(context -> FabricMail.read(context, getString(context, "mail_id")))))
+            .then(literal("delete")
+                  .then(argument("mail_id", string())
+                        .executes(context -> FabricMail.delete(context, getString(context, "mail_id"))))
+                  .then(literal("all")
+                        .executes(context -> FabricMail.delete(context, "all"))))
+            .then(literal("send").requires(PermissionPredicates.require(Identifier.fromNamespaceAndPath(MOD_ID, "mail.send"), PermissionLevel.ALL))
+                  .then(argument("player", word()).suggests(SuggestionProviders.serverOnly(FabricMail::getRecipientSuggestions))
+                        .then(argument("message", greedyString())
+                              .executes(context -> FabricMail.send(context, getString(context, "player"), getString(context, "message"), false)))))
+            .then(literal("parcel").requires(PermissionPredicates.require(Identifier.fromNamespaceAndPath(MOD_ID, "mail.parcel"), PermissionLevel.ALL))
+                  .then(argument("player", word()).suggests(SuggestionProviders.serverOnly(FabricMail::getRecipientSuggestions))
+                        .then(argument("message", greedyString())
+                              .executes(context -> FabricMail.send(context, getString(context, "player"), getString(context, "message"), true)))))
+            .then(literal("broadcast").requires(PermissionPredicates.require(Identifier.fromNamespaceAndPath(MOD_ID, "mail.broadcast"), PermissionLevel.GAMEMASTERS))
+                  .then(literal("offline").then(argument("message", greedyString())
+                        .executes(context -> FabricMail.broadcast(context, getString(context, "message"), false, true, false))))
+                  .then(literal("online").then(argument("message", greedyString())
+                        .executes(context -> FabricMail.broadcast(context, getString(context, "message"), true, false, false))))
+                  .then(literal("all").then(argument("message", greedyString())
+                        .executes(context -> FabricMail.broadcast(context, getString(context, "message"), true, true, false)))))
+            .then(literal("airdrop").requires(PermissionPredicates.require(Identifier.fromNamespaceAndPath(MOD_ID, "mail.airdrop"), PermissionLevel.GAMEMASTERS))
+                  .then(literal("offline").then(argument("message", greedyString())
+                        .executes(context -> FabricMail.broadcast(context, getString(context, "message"), false, true, true))))
+                  .then(literal("online").then(argument("message", greedyString())
+                        .executes(context -> FabricMail.broadcast(context, getString(context, "message"), true, false, true))))
+                  .then(literal("all").then(argument("message", greedyString())
+                        .executes(context -> FabricMail.broadcast(context, getString(context, "message"), true, true, true)))))
+      );
+      
+      dispatcher.register(CONFIG.generateCommand("mailconfig", ""));
+   }
+   
+   private static CompletableFuture<Suggestions> getRecipientSuggestions(MinecraftServer server, CommandContext<? extends SuggestionContext> context, SuggestionsBuilder builder){
       String start = builder.getRemaining().toLowerCase(Locale.ROOT);
-      List<String> playerNames = new ArrayList<>(context.getSource().getServer().getPlayerList().getPlayers().stream().map(Player::getScoreboardName).toList());
-      if(context.getSource().isPlayer()){
-         playerNames.removeIf(name -> name.equals(context.getSource().getPlayer().getScoreboardName()));
+      List<String> playerNames = new ArrayList<>(server.getPlayerList().getPlayers().stream().map(Player::getScoreboardName).toList());
+      if(context.getSource().entity() instanceof ServerPlayer player){
+         playerNames.removeIf(name -> name.equals(player.getScoreboardName()));
       }
       playerNames.stream().filter(s -> s.toLowerCase(Locale.ROOT).startsWith(start)).forEach(builder::suggest);
       return builder.buildFuture();
@@ -157,7 +165,7 @@ public class FabricMail implements ModInitializer {
          ServerPlayer player = source.getPlayer();
          ItemStack stack = player.getMainHandItem();
          if(!stack.isEmpty()){
-            Tag element = ItemStack.CODEC.encodeStart(RegistryOps.create(NbtOps.INSTANCE, context.getSource().registryAccess()), stack).getOrThrow();
+            Tag element = ItemStack.CODEC.encodeStart(RegistryOps.create(NbtOps.INSTANCE, server.registryAccess()), stack).getOrThrow();
             if(element instanceof CompoundTag compound){
                parcelTag = compound;
                if(!player.isCreative())
@@ -304,7 +312,7 @@ public class FabricMail implements ModInitializer {
          if(parcel){
             stack = player.getMainHandItem();
             if(!stack.isEmpty()){
-               Tag element = ItemStack.CODEC.encodeStart(RegistryOps.create(NbtOps.INSTANCE, context.getSource().registryAccess()), stack).getOrThrow();
+               Tag element = ItemStack.CODEC.encodeStart(RegistryOps.create(NbtOps.INSTANCE, server.registryAccess()), stack).getOrThrow();
                if(element instanceof CompoundTag compound){
                   parcelTag = compound;
                }
@@ -312,21 +320,10 @@ public class FabricMail implements ModInitializer {
             
             List<MailMessage> mails = mailbox.getMailsFrom(player);
             int maxOutbound = CONFIG.getInt(MAX_PARCELS);
-            int outbound = 0;
-            for(MailMessage mail : mails){
-               if(mail.parcel() != null && !mail.parcel().isEmpty()){
-                  outbound++;
-               }
-            }
-            
-            if(!Permissions.check(context.getSource(), MOD_ID + ".mail.parcel.bypass_limit", PermissionLevel.GAMEMASTERS)){
-               if(maxOutbound == 0){
-                  source.sendFailure(Component.translatable("text.fabricmail.parcel_disabled"));
-                  return -1;
-               }else if(outbound >= maxOutbound){
-                  source.sendFailure(Component.translatable("text.fabricmail.max_outbound_reached"));
-                  return -1;
-               }
+            Component limitFailure = checkParcelLimit(source, mails, maxOutbound);
+            if(limitFailure != null){
+               source.sendFailure(limitFailure);
+               return -1;
             }
          }
          
@@ -357,11 +354,33 @@ public class FabricMail implements ModInitializer {
       return -1;
    }
 
+   // Returns the failure message if the source may not send another parcel, or null if it may
+   static Component checkParcelLimit(CommandSourceStack source, List<MailMessage> mails, int maxOutbound){
+      int outbound = 0;
+      for(MailMessage mail : mails){
+         if(mail.parcel() != null && !mail.parcel().isEmpty()){
+            outbound++;
+         }
+      }
+      
+      if(!source.checkPermission(Identifier.fromNamespaceAndPath(MOD_ID, "mail.parcel.bypass_limit"), PermissionLevel.GAMEMASTERS)){
+         if(maxOutbound == 0){
+            return Component.translatable("text.fabricmail.parcel_disabled");
+         }else if(outbound >= maxOutbound){
+            return Component.translatable("text.fabricmail.max_outbound_reached");
+         }
+      }
+      return null;
+   }
+
    private static NameAndId resolveLocalRecipient(MinecraftServer server, String name){
       ServerPlayer online = server.getPlayerList().getPlayerByName(name);
       if(online != null) return new NameAndId(online.getGameProfile());
+      return resolveStoredRecipient(DataAccess.snapshotAllPlayerData(BorisLib.PLAYER_DATA_KEY).values(), name);
+   }
 
-      List<DefaultPlayerData> matches = DataAccess.snapshotAllPlayerData(BorisLib.PLAYER_DATA_KEY).values().stream()
+   static NameAndId resolveStoredRecipient(Collection<DefaultPlayerData> players, String name){
+      List<DefaultPlayerData> matches = players.stream()
             .filter(data -> name.equalsIgnoreCase(data.getUsername())).toList();
       // Two players can share a stored name if one renamed and someone else took it; there is no way to tell who holds it now
       if(matches.size() != 1) return null;
@@ -421,7 +440,7 @@ public class FabricMail implements ModInitializer {
    private static int delete(CommandContext<CommandSourceStack> context, String mailIDStr){
       CommandSourceStack source = context.getSource();
       MinecraftServer server = source.getServer();
-      if(!Permissions.check(source, MOD_ID + ".mail.delete", PermissionLevel.ALL)){
+      if(!source.checkPermission(Identifier.fromNamespaceAndPath(MOD_ID, "mail.delete"), PermissionLevel.ALL)){
          source.sendFailure(Component.translatable("text.fabricmail.no_permission").withStyle(ChatFormatting.RED));
          return -1;
       }
@@ -462,7 +481,7 @@ public class FabricMail implements ModInitializer {
    private static int revoke(CommandContext<CommandSourceStack> context, String mailIDStr){
       CommandSourceStack source = context.getSource();
       MinecraftServer server = source.getServer();
-      if(!Permissions.check(source, MOD_ID + ".mail.revoke", PermissionLevel.ALL)){
+      if(!source.checkPermission(Identifier.fromNamespaceAndPath(MOD_ID, "mail.revoke"), PermissionLevel.ALL)){
          source.sendFailure(Component.translatable("text.fabricmail.no_permission").withStyle(ChatFormatting.RED));
          return -1;
       }
@@ -490,7 +509,7 @@ public class FabricMail implements ModInitializer {
                   player.sendSystemMessage(Component.translatable("text.fabricmail.revoked_mail_to", fromText).withStyle(ChatFormatting.LIGHT_PURPLE));
                }
                
-               BorisLib.addTickTimerCallback(new ItemReturnTimerCallback(mail.popParcel(context.getSource().registryAccess()), player, 0));
+               BorisLib.addTickTimerCallback(new ItemReturnTimerCallback(mail.popParcel(server.registryAccess()), player, 0));
                mailbox.removeMail(mail.uuid().toString());
                logCommandSuccess(context);
                return 1;
@@ -508,7 +527,7 @@ public class FabricMail implements ModInitializer {
    private static int read(CommandContext<CommandSourceStack> context, String mailIDStr){
       CommandSourceStack source = context.getSource();
       MinecraftServer server = source.getServer();
-      if(!Permissions.check(source, MOD_ID + ".mail.read", PermissionLevel.ALL)){
+      if(!source.checkPermission(Identifier.fromNamespaceAndPath(MOD_ID, "mail.read"), PermissionLevel.ALL)){
          source.sendFailure(Component.translatable("text.fabricmail.no_permission").withStyle(ChatFormatting.RED));
          return -1;
       }
@@ -543,7 +562,7 @@ public class FabricMail implements ModInitializer {
                         .withHoverEvent(new HoverEvent.ShowText(Component.translatable("text.fabricmail.click_delete_mail")))
                         .withColor(ChatFormatting.LIGHT_PURPLE)));
             
-            BorisLib.addTickTimerCallback(new ItemReturnTimerCallback(mail.popParcel(context.getSource().registryAccess()), player, 0));
+            BorisLib.addTickTimerCallback(new ItemReturnTimerCallback(mail.popParcel(server.registryAccess()), player, 0));
             logCommandSuccess(context);
             return 1;
          }else{

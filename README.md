@@ -24,6 +24,7 @@ Fabric Mail is a virtual mailbox for Fabric servers. Players can leave messages 
 - [Features](#features)
 - [Getting Started](#getting-started)
 - [Installation](#installation)
+- [Need a Server?](#need-a-server)
 - [Commands](#commands)
 - [Configuration](#configuration)
 - [Permission Nodes](#permission-nodes)
@@ -76,6 +77,13 @@ The resource pack is optional. Without it, the mailbox GUI works the same, but i
 3. In the first few lines there will be a line that says `"enabled": false`. Change this to `true`.
 4. (Optional) You can also make the resource pack required, or set the `"message"` line to tell players why they are being asked to download it.
 
+## Need a Server?
+[![RealisticNode Server Hosting](https://raw.githubusercontent.com/borisshoes/ArcanaNovum/main/non-mod-resources/realistic_node.png)](https://realisticnode.com/boris)
+
+I've partnered with **[RealisticNode](https://realisticnode.com/boris)** for Minecraft server hosting. As someone with 15 years of Server Hosting experience, I can say they do everything right: You know exactly what hardware you are paying for, their dashboard is modern and their prices are fair. I put their Ryzen 9 9950X plan through hell with a group of friends and it held up. Use code **`BORIS`** at checkout for **10% off**.
+
+*Disclaimer: I do earn a commission anytime someone uses my link and code, so if you are looking to host a server for you and your friends and you want to support my work, this is one way to do so.*
+
 ## Commands
 ### Player Commands
 * `/mail gui` Opens the mailbox GUI.
@@ -111,7 +119,7 @@ Settings are stored in `config/FabricMail.properties`. They can also be viewed a
 | `useMojangLookup` | `true` | Whether recipients who have never joined the server are looked up through Mojang. When disabled, mail to those players fails to send. |
 
 ## Permission Nodes
-Fabric Mail uses the [Fabric Permissions API](https://github.com/lucko/fabric-permissions-api) for command permissions, so it works with permission mods like LuckPerms. Each node has a fallback vanilla permission level for servers without a permissions mod.
+Fabric Mail uses Fabric API's permission API for command permissions, so it works with permission mods like LuckPerms. The node names are the same as before Minecraft 26.4, so existing grants keep working. Each node has a fallback vanilla permission level for servers without a permissions mod.
 
 ### Player Commands
 | Node | Default | Description |
@@ -149,7 +157,7 @@ Building requires JDK 25.
 ./gradlew build
 ```
 
-The mod jar is written to `build/libs/`.
+The mod jar is written to `build/libs/`. The build also runs the unit tests.
 
 ## Support and Contributing
 - Questions and discussion: [Discord](https://discord.gg/dTKPeNEg6r)

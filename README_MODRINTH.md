@@ -37,6 +37,13 @@
 1. Install Fabric Loader and [Fabric API](https://modrinth.com/mod/fabric-api) on your server, then put the Fabric Mail jar in the `mods` folder. Every other library is bundled, and players do not need to install anything.
 2. (Optional) For custom textures in the mailbox GUI, launch the server once, open `config/polymer/auto-host.json` and change `"enabled": false` to `true`. The server now generates a resource pack and sends it to players when they connect. Without it, the GUI's frame shows vanilla items.
 
+## Need a Server?
+[![RealisticNode Server Hosting](https://raw.githubusercontent.com/borisshoes/ArcanaNovum/main/non-mod-resources/realistic_node.png)](https://realisticnode.com/boris)
+
+I've partnered with **[RealisticNode](https://realisticnode.com/boris)** for Minecraft server hosting. As someone with 15 years of Server Hosting experience, I can say they do everything right: You know exactly what hardware you are paying for, their dashboard is modern and their prices are fair. I put their Ryzen 9 9950X plan through hell with a group of friends and it held up. Use code **`BORIS`** at checkout for **10% off**.
+
+*Disclaimer: I do earn a commission anytime someone uses my link and code, so if you are looking to host a server for you and your friends and you want to support my work, this is one way to do so.*
+
 ## Commands
 * `/mail gui` Opens the mailbox GUI.
 * `/mail list` Lists your mail in chat. Click an entry to read it.
@@ -45,7 +52,7 @@
 * `/mail parcel <player> <message>` Sends a message and the item stack in your main hand to a player.
 * `/mail delete all` Clears your mailbox, including any unclaimed parcels.
 
-Admins can send mail to everyone with `/mail broadcast` and `/mail airdrop`. The parcel limit and other settings can be viewed and changed in game with `/mailconfig`, and every command has a [Fabric Permissions API](https://github.com/lucko/fabric-permissions-api) node with a vanilla permission level fallback.
+Admins can send mail to everyone with `/mail broadcast` and `/mail airdrop`. The parcel limit and other settings can be viewed and changed in game with `/mailconfig`, and every command has a Fabric API permission node with a vanilla permission level fallback.
 
 The full reference is on GitHub: [commands](https://github.com/borisshoes/fabric-mail#commands), [configuration](https://github.com/borisshoes/fabric-mail#configuration) and [permission nodes](https://github.com/borisshoes/fabric-mail#permission-nodes).
 

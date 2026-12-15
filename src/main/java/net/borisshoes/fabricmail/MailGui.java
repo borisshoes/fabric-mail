@@ -34,7 +34,7 @@ public class MailGui extends PagedGui<MailMessage> {
       
       itemElemBuilder((mail, i) -> {
          boolean hasParcel = !mail.parcel().isEmpty();
-         GuiElementBuilder mailItem = new GuiElementBuilder(hasParcel ? Items.CHEST : Items.PAPER).hideDefaultTooltip();
+         GuiElementBuilder mailItem = new GuiElementBuilder(hasParcel ? Items.CHEST : Items.PAPER).hideDefaultTooltip().splitLines(false);
          
          if(this.outboundMode){
             MutableComponent toText = Component.literal("");
@@ -164,7 +164,7 @@ public class MailGui extends PagedGui<MailMessage> {
       }
       
       ;
-      GuiElementBuilder modeButton = new GuiElementBuilder(this.outboundMode ? Items.WRITABLE_BOOK : Items.WRITTEN_BOOK).hideDefaultTooltip();
+      GuiElementBuilder modeButton = new GuiElementBuilder(this.outboundMode ? Items.WRITABLE_BOOK : Items.WRITTEN_BOOK).hideDefaultTooltip().splitLines(false);
       modeButton.setName(Component.translatable(this.outboundMode ? "gui.fabricmail.outbox_mode" : "gui.fabricmail.inbox_mode").withStyle(ChatFormatting.AQUA));
       modeButton.addLoreLine(Component.translatable(this.outboundMode ? "gui.fabricmail.showing_outbound" : "gui.fabricmail.showing_inbound").withStyle(ChatFormatting.DARK_PURPLE));
       modeButton.addLoreLine(Component.literal(""));
@@ -190,7 +190,7 @@ public class MailGui extends PagedGui<MailMessage> {
       public static final MailSort RECENT_FIRST = new MailSort("gui.fabricmail.recent_first", TextColor.GREEN.getValue(),
             Comparator.comparingLong(mail -> -mail.timestamp()));
       public static final MailSort ALPHABETICAL = new MailSort("gui.borislib.alphabetical", TextColor.LIGHT_PURPLE.getValue(),
-            Comparator.comparing(isOutbound() ? MailMessage::recipient : MailMessage::sender));
+            Comparator.comparing(mail -> isOutbound() ? mail.recipient() : mail.sender()));
       
       private MailSort(String key, int color, Comparator<MailMessage> comparator){
          super(key, color, comparator);
