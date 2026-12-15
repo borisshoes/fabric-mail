@@ -17,7 +17,7 @@ public class MailMessage {
    private final String sender;
    private final UUID senderId;
    private final String recipient;
-   private final UUID recipientId;
+   private UUID recipientId;
    private final String message;
    private final UUID uuid;
    private final long timestamp;
@@ -54,6 +54,10 @@ public class MailMessage {
       return recipientId;
    }
    
+   void resolveRecipientId(UUID recipientId){
+      this.recipientId = recipientId;
+   }
+   
    public String message(){
       return message;
    }
@@ -75,7 +79,7 @@ public class MailMessage {
    }
    
    public MutableComponent getTimeDiff(long curtime){
-      long subtract = (curtime - timestamp) / 1000;
+      long subtract = Math.max(0, (curtime - timestamp) / 1000);
       long daysDif = subtract / 86400;
       subtract -= daysDif * 86400;
       long hoursDif = subtract / 3600;
@@ -103,7 +107,7 @@ public class MailMessage {
          text.append(Component.translatable("text.fabricmail.minutes"));
          needSpace = true;
       }
-      if(secondsDiff > 0){
+      if(secondsDiff > 0 || text.getSiblings().isEmpty()){
          if(needSpace) text.append(Component.literal(" "));
          text.append(Component.literal(secondsDiff + " "));
          text.append(Component.translatable("text.fabricmail.seconds"));

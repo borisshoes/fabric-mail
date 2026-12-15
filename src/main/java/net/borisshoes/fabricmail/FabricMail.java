@@ -7,7 +7,7 @@ import com.mojang.brigadier.suggestion.Suggestions;
 import com.mojang.brigadier.suggestion.SuggestionsBuilder;
 import com.mojang.serialization.Lifecycle;
 import net.borisshoes.borislib.BorisLib;
-import net.borisshoes.borislib.callbacks.ItemReturnTimerCallback;
+import net.borisshoes.borislib.callbacks.PendingItemReturns;
 import net.borisshoes.borislib.config.ConfigManager;
 import net.borisshoes.borislib.config.ConfigSetting;
 import net.borisshoes.borislib.config.IConfigSetting;
@@ -407,7 +407,7 @@ public class FabricMail implements ModInitializer {
                () -> {
                   source.sendFailure(Component.translatable("text.fabricmail.recipient_not_exist"));
                   if(!parcelToReturn.isEmpty()){
-                     BorisLib.addTickTimerCallback(new ItemReturnTimerCallback(parcelToReturn, player, 0));
+                     PendingItemReturns.queue(player.getUUID(), parcelToReturn, -1);
                   }
                }
          ));
@@ -509,7 +509,7 @@ public class FabricMail implements ModInitializer {
                   player.sendSystemMessage(Component.translatable("text.fabricmail.revoked_mail_to", fromText).withStyle(ChatFormatting.LIGHT_PURPLE));
                }
                
-               BorisLib.addTickTimerCallback(new ItemReturnTimerCallback(mail.popParcel(server.registryAccess()), player, 0));
+               PendingItemReturns.queue(player.getUUID(), mail.popParcel(server.registryAccess()), -1);
                mailbox.removeMail(mail.uuid().toString());
                logCommandSuccess(context);
                return 1;
@@ -562,7 +562,7 @@ public class FabricMail implements ModInitializer {
                         .withHoverEvent(new HoverEvent.ShowText(Component.translatable("text.fabricmail.click_delete_mail")))
                         .withColor(ChatFormatting.LIGHT_PURPLE)));
             
-            BorisLib.addTickTimerCallback(new ItemReturnTimerCallback(mail.popParcel(server.registryAccess()), player, 0));
+            PendingItemReturns.queue(player.getUUID(), mail.popParcel(server.registryAccess()), -1);
             logCommandSuccess(context);
             return 1;
          }else{

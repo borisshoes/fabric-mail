@@ -1,5 +1,6 @@
 package net.borisshoes.fabricmail;
 
+import net.borisshoes.borislib.datastorage.DefaultPlayerData;
 import net.minecraft.core.HolderLookup;
 import net.minecraft.core.RegistryAccess;
 import net.minecraft.core.component.DataComponents;
@@ -20,8 +21,11 @@ import org.junit.jupiter.api.Test;
 
 import java.lang.reflect.Field;
 import java.lang.reflect.Method;
+import java.util.ArrayList;
 import java.util.List;
+import java.util.Map;
 import java.util.UUID;
+import java.util.function.BiConsumer;
 
 import static org.junit.jupiter.api.Assertions.*;
 
@@ -30,6 +34,7 @@ class MailStorageTest {
    private static final UUID BOB = UUID.fromString("8e7d6c5b-4a39-4281-9f0e-1d2c3b4a5968");
    private static final UUID CAROL = UUID.fromString("c4b3a291-8f7e-4d6c-b5a4-938271605f4e");
    private static final UUID MAIL_ID = UUID.fromString("0d1e2f3a-4b5c-4d6e-8f70-8192a3b4c5d6");
+   private static final UUID OTHER_MAIL_ID = UUID.fromString("5a6b7c8d-9e0f-4a1b-8c2d-3e4f5a6b7c8d");
    private static HolderLookup.Provider registries;
 
    @BeforeAll
@@ -61,6 +66,43 @@ class MailStorageTest {
       MailStorage storage = new MailStorage();
       storage.read(TagValueInput.create(ProblemReporter.DISCARDING, registries, tag));
       return storage;
+   }
+
+   /** @return a mail as existing worlds store it */
+   private static CompoundTag storedMail(String senderId, String recipientId, String mailId, CompoundTag parcel){
+      CompoundTag mail = new CompoundTag();
+      mail.putString("sender", "Alice");
+      mail.putString("sender_id", senderId);
+      mail.putString("recipient", "Bob");
+      mail.putString("recipient_id", recipientId);
+      mail.putString("message", "Hi");
+      mail.putString("uuid", mailId);
+      mail.putLong("timestamp", 1234L);
+      mail.put("parcel", parcel);
+      return mail;
+   }
+
+   private static CompoundTag mailbox(CompoundTag... mails){
+      ListTag list = new ListTag();
+      for(CompoundTag mail : mails){
+         list.add(mail);
+      }
+      CompoundTag stored = new CompoundTag();
+      stored.put("mail", list);
+      return stored;
+   }
+
+   private static DefaultPlayerData storedPlayer(UUID id, String username){
+      CompoundTag tag = new CompoundTag();
+      tag.putString("username", username);
+      DefaultPlayerData data = new DefaultPlayerData(id);
+      data.read(TagValueInput.create(ProblemReporter.DISCARDING, registries, tag));
+      return data;
+   }
+
+   /** Records the items handed out, where the server queues them for the player */
+   private static BiConsumer<UUID, ItemStack> recordInto(List<Map.Entry<UUID, ItemStack>> given){
+      return (player, stack) -> given.add(Map.entry(player, stack));
    }
 
    /**
@@ -140,28 +182,71 @@ class MailStorageTest {
    }
 
    @Test
-   void mailWithoutARecipientIdIsDroppedWhenListed(){
-      // Before 2.2.1 mail was stored before its recipient's id was looked up, so a save in between left recipient_id empty
-      CompoundTag mail = new CompoundTag();
-      mail.putString("sender", "Alice");
-      mail.putString("sender_id", ALICE.toString());
-      mail.putString("recipient", "Bob");
-      mail.putString("recipient_id", "");
-      mail.putString("message", "Hi");
-      mail.putString("uuid", MAIL_ID.toString());
-      mail.putLong("timestamp", 1234L);
-      mail.put("parcel", new CompoundTag());
-      ListTag list = new ListTag();
-      list.add(mail);
-      CompoundTag stored = new CompoundTag();
-      stored.put("mail", list);
+   void malformedMailIsKeptAsStoredWithoutLosingTheRest(){
+      CompoundTag first = storedMail(ALICE.toString(), BOB.toString(), MAIL_ID.toString(), new CompoundTag());
+      // An empty mail id cannot be read
+      CompoundTag broken = storedMail(ALICE.toString(), BOB.toString(), "", encode(new ItemStack(Items.DIAMOND, 2)));
+      CompoundTag last = storedMail(BOB.toString(), ALICE.toString(), OTHER_MAIL_ID.toString(), new CompoundTag());
 
-      MailStorage storage = read(stored);
+      MailStorage storage = read(mailbox(first, broken.copy(), last));
+      // The mail after the broken one is still read
+      assertEquals(2, storage.getMails().size());
+      assertNotNull(storage.getMail(MAIL_ID));
+      assertNotNull(storage.getMail(OTHER_MAIL_ID));
+
+      // Saving writes the broken mail back unchanged, so nothing is lost
+      ListTag saved = write(storage).getListOrEmpty("mail");
+      assertEquals(3, saved.size());
+      assertTrue(saved.contains(broken));
+      // and it stays that way across further loads and saves
+      assertEquals(saved, write(read(write(storage))).getListOrEmpty("mail"));
+   }
+
+   @Test
+   void mailWithoutARecipientIdIsResolvedFromTheStoredName(){
+      // Before 2.2.1 mail was stored before its recipient's id was looked up, so a save in between left recipient_id empty
+      ItemStack parcel = new ItemStack(Items.EMERALD, 3);
+      MailStorage storage = read(mailbox(storedMail(ALICE.toString(), "", MAIL_ID.toString(), encode(parcel))));
       assertNull(storage.getMail(MAIL_ID).recipientId());
       assertFalse(storage.getMail(MAIL_ID).checkValidNoResolve());
-      // Pins current behaviour: listing deletes the mail, and a parcel in it would be lost rather than returned to the sender
-      assertEquals(List.of(), storage.getMailsFrom(player(ALICE)));
+
+      List<Map.Entry<UUID, ItemStack>> given = new ArrayList<>();
+      storage.pruneInvalidMail(List.of(storedPlayer(ALICE, "Alice"), storedPlayer(BOB, "Bob")), registries, recordInto(given));
+      MailMessage mail = storage.getMail(MAIL_ID);
+      assertEquals(BOB, mail.recipientId());
+      assertTrue(mail.checkValidNoResolve());
+      // The mail reaches Bob as normal, parcel and all
+      assertEquals(List.of(), given);
+      assertEquals(List.of(mail), storage.getMailsFor(player(BOB)));
+      assertTrue(ItemStack.matches(parcel, mail.popParcel(registries)));
+      assertEquals(BOB.toString(), write(storage).getListOrEmpty("mail").getCompoundOrEmpty(0).getStringOr("recipient_id", ""));
+   }
+
+   @Test
+   void unresolvableMailIsRemovedAndItsParcelGoesBackToTheSender(){
+      ItemStack parcel = new ItemStack(Items.EMERALD, 3);
+      MailStorage storage = read(mailbox(
+            storedMail(ALICE.toString(), "", MAIL_ID.toString(), encode(parcel)),
+            storedMail(ALICE.toString(), "", OTHER_MAIL_ID.toString(), new CompoundTag())));
+
+      List<Map.Entry<UUID, ItemStack>> given = new ArrayList<>();
+      // Nobody is stored as Bob
+      storage.pruneInvalidMail(List.of(storedPlayer(ALICE, "Alice")), registries, recordInto(given));
       assertEquals(List.of(), storage.getMails());
+      assertEquals(1, given.size());
+      assertEquals(ALICE, given.getFirst().getKey());
+      assertTrue(ItemStack.matches(parcel, given.getFirst().getValue()));
+   }
+
+   @Test
+   void unresolvableMailWithoutASenderIsRemovedWithoutReturningItsParcel(){
+      MailStorage storage = read(mailbox(storedMail("", "", MAIL_ID.toString(), encode(new ItemStack(Items.EMERALD, 3)))));
+
+      List<Map.Entry<UUID, ItemStack>> given = new ArrayList<>();
+      storage.pruneInvalidMail(List.of(storedPlayer(ALICE, "Alice")), registries, recordInto(given));
+      // There is nobody to return it to, so it is only logged
+      assertEquals(List.of(), storage.getMails());
+      assertEquals(List.of(), given);
    }
 
    @Test
@@ -207,6 +292,24 @@ class MailStorageTest {
       storage.clearMailFor(player(ALICE));
       // Mail Alice sent is still waiting for its recipient, and nobody else's mail is touched
       assertEquals(List.of(aliceToBob, carolToBob), storage.getMails());
+   }
+
+   @Test
+   void deletingMailDestroysItsUnclaimedParcel(){
+      // Intended: deleting is how players get rid of unwanted parcels, so the parcel goes with the mail and nobody gets it
+      MailStorage storage = new MailStorage();
+      MailMessage byId = new MailMessage(new NameAndId(BOB, "Bob"), "Alice", ALICE, "Gold", MAIL_ID, 1234L, encode(new ItemStack(Items.GOLD_INGOT, 7)));
+      MailMessage byClear = new MailMessage(new NameAndId(CAROL, "Carol"), "Alice", ALICE, "Gems", OTHER_MAIL_ID, 1234L, encode(new ItemStack(Items.DIAMOND, 2)));
+      storage.addMail(byId);
+      storage.addMail(byClear);
+
+      assertTrue(storage.removeMail(MAIL_ID.toString()));
+      storage.clearMailFor(player(ALICE));
+      assertEquals(List.of(), storage.getMails());
+      assertEquals(0, write(storage).getListOrEmpty("mail").size());
+      // Neither parcel was taken out of its mail to be handed to anyone
+      assertFalse(byId.parcel().isEmpty());
+      assertFalse(byClear.parcel().isEmpty());
    }
 
    @Test

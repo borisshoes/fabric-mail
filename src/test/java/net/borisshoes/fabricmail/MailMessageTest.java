@@ -86,7 +86,10 @@ class MailMessageTest {
             timeDiff(day + 2 * hour + 3 * minute + 4_999L));
       assertEquals("2 {text.fabricmail.hours} 4 {text.fabricmail.seconds}", timeDiff(2 * hour + 4_000L));
       assertEquals("3 {text.fabricmail.days}", timeDiff(3 * day));
-      // Less than a second shows no units at all
-      assertEquals("", timeDiff(999L));
+      // Less than a second shows zero seconds rather than an empty time
+      assertEquals("0 {text.fabricmail.seconds}", timeDiff(999L));
+      assertEquals("0 {text.fabricmail.seconds}", timeDiff(0L));
+      // So does a timestamp ahead of the clock
+      assertEquals("0 {text.fabricmail.seconds}", timeDiff(-90_000L));
    }
 }
